@@ -4,40 +4,151 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------------------------------------------------------------- viewer
 const viewport = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// No tone mapping: keeps the plain and the ambient-occlusion render paths identical
+// (the post-process path would otherwise tone-map the background colour too).
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1b1d22);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(3, 5, 4);
-scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x303040, 0.6));
+scene.environmentIntensity = 0.45;
 
-const camera = new THREE.PerspectiveCamera(45, 1, 0.001, 10000);
+// Sun: a shadow-casting directional light whose shadow frustum is fitted to the fractal.
+const SUN_DIR = new THREE.Vector3(3, 5, 4).normalize();
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun, sun.target, new THREE.HemisphereLight(0xffffff, 0x303040, 0.35));
+
+// Ground plane that is invisible except for the shadows it receives.
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.5 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Two cameras sharing one set of orbit controls.
+const persp = new THREE.PerspectiveCamera(45, 1, 0.001, 10000);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.001, 10000);
+let orthoHalf = 5; // half the visible height of the orthographic view at zoom 1
+let camera = persp;
 camera.position.set(8, 6, 10);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+const halfTan = () => Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
 
 const fractalGroup = new THREE.Group();
 scene.add(fractalGroup);
 
+let viewW = 1, viewH = 1;
+function updateProjections() {
+  const aspect = viewW / viewH;
+  persp.aspect = aspect;
+  persp.updateProjectionMatrix();
+  ortho.left = -orthoHalf * aspect; ortho.right = orthoHalf * aspect;
+  ortho.top = orthoHalf; ortho.bottom = -orthoHalf;
+  ortho.updateProjectionMatrix();
+}
+
 new ResizeObserver(() => {
-  const { clientWidth: w, clientHeight: h } = viewport;
-  renderer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  viewW = viewport.clientWidth || 1;
+  viewH = viewport.clientHeight || 1;
+  renderer.setSize(viewW, viewH);
+  composer?.setSize(viewW, viewH);
+  updateProjections();
 }).observe(viewport);
+
+// Optional ambient occlusion (GTAO) post-process. Only built while enabled.
+let composer = null;
+function buildComposer() {
+  composer?.dispose();
+  composer = null;
+  if (!ui.ao.checked) return;
+  const pr = renderer.getPixelRatio();
+  const target = new THREE.WebGLRenderTarget(viewW * pr, viewH * pr, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = new GTAOPass(scene, camera, viewW, viewH);
+  const size = model ? model.bbox.getSize(new THREE.Vector3()).length() : 5;
+  ao.updateGtaoMaterial({ radius: size * 0.3, distanceExponent: 1.5, thickness: size * 0.3, scale: 1, samples: 16 });
+  ao.blendIntensity = 1;
+  composer.addPass(ao);
+  composer.addPass(new OutputPass());
+  composer.setSize(viewW, viewH);
+}
+
+function setProjection(kind) {
+  const to = kind === 'ortho' ? ortho : persp;
+  if (to === camera) return;
+  const target = controls.target;
+  const dir = camera.position.clone().sub(target);
+  const dist = dir.length();
+  dir.normalize();
+  if (to === ortho) {
+    orthoHalf = dist * halfTan();
+    ortho.zoom = 1;
+    // Keep the ortho camera well outside the model; distance doesn't change its framing.
+    const d = Math.max(dist, (lastSphere?.radius ?? dist) * 4);
+    ortho.position.copy(target).addScaledVector(dir, d);
+    ortho.near = d * 0.01;
+    ortho.far = d * 100;
+  } else {
+    const d = (orthoHalf / ortho.zoom) / halfTan();
+    persp.position.copy(target).addScaledVector(dir, d);
+    persp.near = d / 1000;
+    persp.far = d * 100;
+  }
+  to.up.copy(camera.up);
+  camera = to;
+  controls.object = camera;
+  updateProjections();
+  controls.update();
+  buildComposer();
+  window.__fractal.camera = camera;
+}
+
+/** Fit the sun's shadow frustum and the ground plane to the current fractal bounds. */
+function updateLighting() {
+  if (!lastSphere) return;
+  const { center: c, radius: r } = lastSphere;
+  sun.target.position.copy(c);
+  sun.position.copy(c).addScaledVector(SUN_DIR, r * 3);
+  const sc = sun.shadow.camera;
+  sc.left = sc.bottom = -r * 1.05;
+  sc.right = sc.top = r * 1.05;
+  sc.near = r * 0.5;
+  sc.far = r * 5;
+  sc.updateProjectionMatrix();
+  const texel = (2 * r) / sun.shadow.mapSize.x;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = texel * 1.5;
+  sun.shadow.radius = 3;
+  ground.position.set(c.x, lastBox.min.y - r * 0.002, c.z);
+  ground.scale.setScalar(r * 10);
+  applyLightingToggles();
+}
+
+function applyLightingToggles() {
+  sun.castShadow = ui.shadows.checked;
+  ground.visible = ui.shadows.checked && ui.ground.checked;
+}
 
 renderer.setAnimationLoop(() => {
   controls.autoRotate = ui.autorotate.checked;
   controls.update();
-  renderer.render(scene, camera);
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
 });
 
 // ---------------------------------------------------------------- UI
@@ -45,7 +156,7 @@ const $ = (id) => document.getElementById(id);
 const ui = Object.fromEntries(
   ['depth', 'twist', 'scaleMul', 'offset', 'mirror', 'alternate', 'minScale', 'maxInst',
    'portMode', 'gradient', 'c0', 'c1', 'autorotate', 'file', 'drop', 'modelInfo', 'ports',
-   'stats', 'fit', 'export'].map((id) => [id, $(id)]));
+   'stats', 'fit', 'export', 'projection', 'shadows', 'ground', 'ao'].map((id) => [id, $(id)]));
 
 /**
  * Replace the <output> next to a range slider with an editable number field,
@@ -78,9 +189,14 @@ function linkRange(range, onChange) {
 
 for (const el of document.querySelectorAll('#panel input, #panel select')) {
   if (el.type === 'file' || el.classList.contains('num')) continue;
+  if (el.dataset.view !== undefined) continue; // view-only controls, handled below
   if (el.type === 'range') linkRange(el, rebuild);
   el.addEventListener('input', rebuild);
 }
+ui.projection.addEventListener('input', () => setProjection(ui.projection.value));
+ui.shadows.addEventListener('input', applyLightingToggles);
+ui.ground.addEventListener('input', applyLightingToggles);
+ui.ao.addEventListener('input', buildComposer);
 
 // ---------------------------------------------------------------- model analysis
 let model = null; // { body: [{geo, material}], red: Port, blues: [Port], bbox }
@@ -301,6 +417,7 @@ function addInstances(geo, material, list, colorOf, name) {
     if (!subset.length) continue;
     const im = new THREE.InstancedMesh(g, material, subset.length);
     im.name = name;
+    im.castShadow = im.receiveShadow = true;
     const col = new THREE.Color();
     subset.forEach((it, i) => {
       im.setMatrixAt(i, it.m);
@@ -353,11 +470,16 @@ function rebuild() {
       else addInstances(model.red.geo, asBody, items.filter((it) => it.d === 0), bodyColor, 'port_red');
       addInstances(model.red.geo, asBody, items.filter((it) => it.d > 0), bodyColor, 'port_red_joint');
     }
-    // Blue growth faces: hidden where a child covers them, otherwise coloured / body.
+    // Blue growth faces: coloured / body on free tips. Where a child sits on them they are
+    // drawn as body, pushed back in depth so the child's coplanar base wins without
+    // z-fighting. They can't be dropped: with twist, scale or gap the child doesn't cover
+    // the whole face, and the open mesh would show through.
+    const covered = makeMaterial(bodySrc, { color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
     model.ports.forEach((p, k) => {
-      const list = colored ? items : items.filter((it) => !it.hasChild[k]);
-      if (colored || tipsColored) addInstances(p.geo, blueMat, list, null, `port_blue_${k}`);
-      else addInstances(p.geo, asBody, list, bodyColor, `port_blue_${k}`);
+      if (colored) return addInstances(p.geo, blueMat, items, null, `port_blue_${k}`);
+      const free = items.filter((it) => !it.hasChild[k]);
+      addInstances(p.geo, tipsColored ? blueMat : asBody, free, tipsColored ? null : bodyColor, `port_blue_${k}`);
+      addInstances(p.geo, covered, items.filter((it) => it.hasChild[k]), bodyColor, `port_blue_${k}_joint`);
     });
   }
 
@@ -367,22 +489,39 @@ function rebuild() {
     `${items.length.toLocaleString()} copies · depth ${items.reduce((a, it) => Math.max(a, it.d), 0)}` +
     ` · ${Math.round(tris).toLocaleString()} triangles` +
     (capped ? '\nStopped at max copies.' : '');
+  updateBounds();
 }
 
-function frame() {
-  if (!lastGrowth) return;
+let lastBox = null, lastSphere = null;
+function updateBounds() {
   const box = new THREE.Box3(), b = model.bbox, p = new THREE.Vector3();
   for (const it of lastGrowth)
     for (let i = 0; i < 8; i++)
       box.expandByPoint(p.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(it.m));
-  const sphere = box.getBoundingSphere(new THREE.Sphere());
-  const dist = sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
+  lastBox = box;
+  lastSphere = box.getBoundingSphere(new THREE.Sphere());
+  updateLighting();
+}
+
+function frame() {
+  if (!lastSphere) return;
+  const { center, radius } = lastSphere;
   const dir = camera.position.clone().sub(controls.target).normalize();
-  controls.target.copy(sphere.center);
-  camera.position.copy(sphere.center).addScaledVector(dir, dist);
-  camera.near = dist / 1000;
-  camera.far = dist * 100;
-  camera.updateProjectionMatrix();
+  const dist = (radius * 1.1) / Math.sin(THREE.MathUtils.degToRad(persp.fov / 2));
+  controls.target.copy(center);
+  if (camera === ortho) {
+    orthoHalf = radius * 1.1;
+    ortho.zoom = 1;
+    const d = Math.max(dist, radius * 4);
+    ortho.position.copy(center).addScaledVector(dir, d);
+    ortho.near = d * 0.01;
+    ortho.far = d * 100;
+  } else {
+    persp.position.copy(center).addScaledVector(dir, dist);
+    persp.near = dist / 1000;
+    persp.far = dist * 100;
+  }
+  updateProjections();
 }
 ui.fit.addEventListener('click', frame);
 
@@ -430,6 +569,7 @@ async function loadModel(source, name) {
     buildPortUI();
     rebuild();
     frame();
+    buildComposer();
   } catch (e) {
     console.error(e);
     ui.modelInfo.classList.add('error');
@@ -497,4 +637,4 @@ ui.export.addEventListener('click', async () => {
 });
 
 loadModel('models/frac_01_01.glb', 'frac_01_01.glb');
-window.__fractal = { renderer, scene, camera, controls, fractalGroup };
+window.__fractal = { renderer, scene, camera, controls, fractalGroup, setProjection };

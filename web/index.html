@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Fractal Builder</title>
-<link rel="stylesheet" href="style.css?v=1.1.0" />
+<link rel="stylesheet" href="style.css?v=1.2.0" />
 <script type="importmap">
 {
   "imports": {
@@ -18,7 +18,7 @@
 <div id="viewport"></div>
 
 <aside id="panel">
-  <h1>Fractal Builder <span class="version">v1.1.0</span></h1>
+  <h1>Fractal Builder <span class="version">v1.2.0</span></h1>
 
   <section>
     <h2>Base model</h2>
@@ -61,7 +61,19 @@
       </select></div>
     <div class="row check"><label><input type="checkbox" id="gradient" checked /> Colour by depth</label></div>
     <div class="row colors"><label>Gradient</label><input type="color" id="c0" value="#f2efe8" /><input type="color" id="c1" value="#2b6cb0" /></div>
-    <div class="row check"><label><input type="checkbox" id="autorotate" /> Auto-rotate</label></div>
+  </section>
+
+  <section>
+    <h2>View</h2>
+    <div class="row"><label for="projection">Projection</label>
+      <select id="projection" data-view>
+        <option value="persp">Perspective</option>
+        <option value="ortho">Orthographic</option>
+      </select></div>
+    <div class="row check"><label><input type="checkbox" id="shadows" data-view checked /> Shadows</label></div>
+    <div class="row check"><label><input type="checkbox" id="ground" data-view checked /> Shadow on ground</label></div>
+    <div class="row check"><label><input type="checkbox" id="ao" data-view /> Ambient occlusion <span class="info">(heavier)</span></label></div>
+    <div class="row check"><label><input type="checkbox" id="autorotate" data-view /> Auto-rotate</label></div>
   </section>
 
   <section class="actions">
@@ -71,6 +83,6 @@
   <div id="stats" class="info"></div>
 </aside>
 
-<script type="module" src="app.js?v=1.1.0"></script>
+<script type="module" src="app.js?v=1.2.0"></script>
 </body>
 </html>
