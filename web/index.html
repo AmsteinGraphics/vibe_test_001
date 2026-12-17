@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fractal Builder</title>
+<link rel="stylesheet" href="style.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="viewport"></div>
+
+<aside id="panel">
+  <h1>Fractal Builder</h1>
+
+  <section>
+    <h2>Base model</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".glb,.gltf" hidden />
+      <span>Drop a <b>.glb</b> here or click to choose</span>
+    </label>
+    <div id="modelInfo" class="info">Loading example…</div>
+    <details>
+      <summary>How ports work</summary>
+      <p>Faces with a <b class="red">red</b> material mark the <b>attach port</b>: where a copy is glued on.
+      Each connected group of <b class="blue">blue</b> faces is a <b>growth port</b>: a scaled copy is placed
+      there, red face onto blue face, facing into the parent.</p>
+      <p>Scale = √(blue area ÷ red area), unless overridden. Ports are detected by material name
+      (<code>red</code>/<code>blue</code>) or by base colour.</p>
+    </details>
+  </section>
+
+  <section>
+    <h2>Growth</h2>
+    <div class="row"><label for="depth">Iterations</label><input type="range" id="depth" min="0" max="40" value="8" /><output></output></div>
+    <div class="row"><label for="twist">Twist / step (°)</label><input type="range" id="twist" min="-180" max="180" step="1" value="0" /><output></output></div>
+    <div class="row"><label for="scaleMul">Scale multiplier</label><input type="range" id="scaleMul" min="0.5" max="1.5" step="0.005" value="1" /><output></output></div>
+    <div class="row"><label for="offset">Gap along normal</label><input type="range" id="offset" min="-1" max="1" step="0.01" value="0" /><output></output></div>
+    <div class="row check"><label><input type="checkbox" id="mirror" /> Mirror each step</label></div>
+    <div class="row check"><label><input type="checkbox" id="alternate" /> Alternate twist direction</label></div>
+    <div class="row"><label for="minScale">Stop below scale</label><input type="range" id="minScale" min="0" max="0.2" step="0.001" value="0.005" /><output></output></div>
+    <div class="row"><label for="maxInst">Max copies</label><input type="number" id="maxInst" min="1" max="500000" value="50000" /></div>
+    <div id="ports"></div>
+  </section>
+
+  <section>
+    <h2>Look</h2>
+    <div class="row"><label for="portMode">Port faces</label>
+      <select id="portMode">
+        <option value="last">Coloured on tips only</option>
+        <option value="color">Always coloured</option>
+        <option value="body">Same as body</option>
+        <option value="hide">Hidden</option>
+      </select></div>
+    <div class="row check"><label><input type="checkbox" id="gradient" checked /> Colour by depth</label></div>
+    <div class="row colors"><label>Gradient</label><input type="color" id="c0" value="#f2efe8" /><input type="color" id="c1" value="#2b6cb0" /></div>
+    <div class="row check"><label><input type="checkbox" id="autorotate" /> Auto-rotate</label></div>
+  </section>
+
+  <section class="actions">
+    <button id="fit">Frame</button>
+    <button id="export" class="primary">Export GLB</button>
+  </section>
+  <div id="stats" class="info"></div>
+</aside>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
