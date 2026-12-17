@@ -47,12 +47,39 @@ const ui = Object.fromEntries(
    'portMode', 'gradient', 'c0', 'c1', 'autorotate', 'file', 'drop', 'modelInfo', 'ports',
    'stats', 'fit', 'export'].map((id) => [id, $(id)]));
 
+/**
+ * Replace the <output> next to a range slider with an editable number field,
+ * kept in sync both ways. Typed values outside the slider range widen it.
+ */
+function linkRange(range, onChange) {
+  const out = range.parentElement.querySelector('output');
+  if (!out) return;
+  const num = document.createElement('input');
+  num.type = 'number';
+  num.className = 'num';
+  num.step = range.step || 1;
+  num.value = range.value;
+  num.setAttribute('aria-label', range.parentElement.querySelector('label')?.textContent ?? '');
+  out.replaceWith(num);
+  range.addEventListener('input', () => { num.value = range.value; });
+  num.addEventListener('input', () => {
+    if (num.value === '' || !Number.isFinite(+num.value)) return; // mid-typing, e.g. "-"
+    const v = +num.value;
+    if (v < +range.min) range.min = v;
+    if (v > +range.max) range.max = v;
+    const step = +range.step || 1;
+    if (Math.abs((v - +range.min) / step - Math.round((v - +range.min) / step)) > 1e-6) range.step = 'any';
+    range.value = v;
+    onChange();
+  });
+  num.addEventListener('change', () => { num.value = range.value; }); // normalise on blur / Enter
+  num.addEventListener('keydown', (e) => { if (e.key === 'Enter') num.blur(); });
+}
+
 for (const el of document.querySelectorAll('#panel input, #panel select')) {
-  if (el.type === 'file') continue;
-  const out = el.parentElement.querySelector('output');
-  const sync = () => { if (out) out.textContent = el.value; };
-  sync();
-  el.addEventListener('input', () => { sync(); rebuild(); });
+  if (el.type === 'file' || el.classList.contains('num')) continue;
+  if (el.type === 'range') linkRange(el, rebuild);
+  el.addEventListener('input', rebuild);
 }
 
 // ---------------------------------------------------------------- model analysis
@@ -372,12 +399,12 @@ function buildPortUI() {
       <div class="row"><label>Extra twist (°)</label><input type="range" data-k="twist" min="-180" max="180" value="0" /><output>0</output></div>
       <div class="row"><label>Extra scale</label><input type="range" data-k="scale" min="0.5" max="1.5" step="0.005" value="1" /><output>1</output></div>`;
     for (const el of div.querySelectorAll('input')) {
-      el.addEventListener('input', () => {
+      const update = () => {
         p[el.dataset.k] = el.type === 'checkbox' ? el.checked : +el.value;
-        const out = el.parentElement.querySelector('output');
-        if (out) out.textContent = el.value;
         rebuild();
-      });
+      };
+      if (el.type === 'range') linkRange(el, update);
+      el.addEventListener('input', update);
     }
     ui.ports.appendChild(div);
   });

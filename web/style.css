@@ -16,11 +16,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 h1 { font-size: 16px; margin: 0 0 12px; }
 h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; }
 section { border-top: 1px solid var(--line); padding: 12px 0; }
-.row { display: grid; grid-template-columns: 118px 1fr 44px; align-items: center; gap: 8px; margin: 6px 0; }
+.row { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 6px 0; }
 .row.check { grid-template-columns: 1fr; }
 .row.colors { grid-template-columns: 118px 1fr 1fr; }
-.row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.row select, .row input[type=number] { grid-column: span 2; }
+.row input.num { width: 100%; min-width: 0; padding: 3px 4px; text-align: right; font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield; }
+.row input.num::-webkit-inner-spin-button, .row input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.row select, .row input[type=number]:not(.num) { grid-column: span 2; }
 input[type=range] { width: 100%; accent-color: var(--accent); }
 input[type=checkbox] { accent-color: var(--accent); }
 select, input[type=number] { background: var(--bg); color: var(--text); border: 1px solid var(--line);
