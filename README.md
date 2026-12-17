@@ -31,4 +31,9 @@ cd web && python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
+## Releasing
+
+The version lives in `web/index.html` (three spots: the title badge and the `?v=` on `style.css` and `app.js`).
+Bump all three together; the `?v=` change makes browsers fetch fresh files instead of cached ones.
+
 No build step: Three.js is loaded from a CDN. Pushing to `main` deploys `web/` via GitHub Actions.
